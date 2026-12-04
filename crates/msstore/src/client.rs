@@ -16,8 +16,16 @@ pub(crate) fn addon_path(addon_id: &str, suffix: &str) -> String {
     format!("/v1.0/my/inappproducts/{addon_id}{suffix}")
 }
 
-/// Turn an `@nextLink` (relative to `/v1.0/my/`) into a path for `send`.
+/// Turn an `@nextLink` into a path for `send`. Partner Center sends an
+/// absolute URL; relative forms (with or without a leading `/`) are accepted
+/// too.
 pub(crate) fn next_link_path(link: &str) -> String {
+    if let Some((_, rest)) = link.split_once("://") {
+        return match rest.split_once('/') {
+            Some((_, path)) => format!("/{path}"),
+            None => "/".to_string(),
+        };
+    }
     if link.starts_with('/') {
         link.to_string()
     } else {
@@ -255,5 +263,11 @@ mod tests {
             "/v1.0/my/applications/9P69/listinappproducts?skip=100&top=100"
         );
         assert_eq!(next_link_path("/v1.0/my/x"), "/v1.0/my/x");
+        assert_eq!(
+            next_link_path(
+                "https://manage.devcenter.microsoft.com/v1.0/my/applications/9P69/listinappproducts?skip=100&top=100"
+            ),
+            "/v1.0/my/applications/9P69/listinappproducts?skip=100&top=100"
+        );
     }
 }

@@ -47,9 +47,9 @@ fn valid_id(id: &str, max: usize, allow_dot: bool) -> bool {
         && id.chars().all(|c| {
             c.is_ascii_lowercase()
                 || c.is_ascii_digit()
-                || c == '_'
                 || c == '-'
-                || (allow_dot && c == '.')
+                // Product ids allow `_` and `.`; base plan ids allow neither.
+                || (allow_dot && (c == '.' || c == '_'))
         })
 }
 
@@ -302,6 +302,8 @@ mod tests {
     fn checks_reject_bad_ids_long_benefits_and_too_many_benefits() {
         let mut bad = sample();
         bad.base_plan_id = "monthly.plan".into();
+        assert!(bad.check().is_err());
+        bad.base_plan_id = "my_plan".into();
         assert!(bad.check().is_err());
 
         let mut long = sample();
