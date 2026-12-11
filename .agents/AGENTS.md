@@ -110,6 +110,27 @@ asc in-app-purchases promotional-image <IAP_ID> unlock.png [--replace]   # optio
   Rerunning the same command is safe: every write is idempotent.
 - No MCP tools yet, like `pricing`.
 
+## Team users (CLI)
+
+`asc users` reads team members and sends invitations through
+`crates/aso/src/user.rs`. The key needs the Admin role. An invitation is
+limited to the apps you name:
+
+```sh
+asc users list                # members and the app ids each can see
+asc users invitations         # pending invitations and the apps they grant
+asc --dry-run users invite --email dev@example.com --first-name Dev \
+  --last-name Eloper --role developer --app <APP_ID>
+```
+
+`invite` refuses to run without `--app` or an explicit `--all-apps`, and
+refuses Admin, Finance, Account Holder and Access to Reports with an app
+list, because Apple grants those on every app. Certificate access
+(`--provisioning-allowed`) is team-wide and off by default. After sending, it
+reads the granted apps back; Apple answers 404 for a second or two after
+creating the invitation, so the read retries. The invitation expires after
+three days.
+
 ## AppGallery (CLI)
 
 `asc appgallery` covers the Android Publishing API through `crates/appgallery`

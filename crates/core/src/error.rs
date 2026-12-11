@@ -21,6 +21,9 @@ pub enum Error {
     #[error("App Store Connect API returned {status}: {detail}")]
     Api { status: u16, detail: String },
 
+    #[error("invalid request: {0}")]
+    InvalidInput(String),
+
     #[error("invalid upload plan: {0}")]
     UploadPlan(String),
 
