@@ -79,9 +79,9 @@ pub struct UserInvitationAttributes {
 
 pub type UserInvitation = Resource<UserInvitationAttributes>;
 
-/// What to send for a new invitation. Built through
-/// [`InviteRequest::scoped`] so the default is least-privilege: specific
-/// apps, no certificate access.
+/// What to send for a new invitation. Defaults should be least-privilege:
+/// specific apps, no certificate access. [`InviteRequest::into_body`]
+/// enforces the app-scope rules.
 #[derive(Debug, Clone)]
 pub struct InviteRequest {
     pub email: String,
