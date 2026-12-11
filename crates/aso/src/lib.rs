@@ -35,6 +35,7 @@ pub mod beta_group;
 pub mod build;
 pub mod bundle_id;
 pub mod review_submission;
+pub mod user;
 
 /// Every extension trait in this crate, for one glob import.
 pub mod prelude {
@@ -53,4 +54,5 @@ pub mod prelude {
     pub use crate::build::BuildsApi;
     pub use crate::bundle_id::BundleIdsApi;
     pub use crate::review_submission::ReviewSubmissionsApi;
+    pub use crate::user::UsersApi;
 }

@@ -26,6 +26,7 @@ use smbcloud_ascapi_aso::beta_app_review_detail::BetaAppReviewDetailUpdate;
 use smbcloud_ascapi_aso::build::{BuildFilter, BuildUpdateAttributes};
 use smbcloud_ascapi_aso::bundle_id::{BundleIdCreateAttributes, BundleIdPlatform};
 use smbcloud_ascapi_aso::prelude::*;
+use smbcloud_ascapi_aso::user::{InviteRequest, UserRole};
 use smbcloud_ascapi_core::{ApiKey, Client};
 use smbcloud_ascapi_frontend::attach_build::attach_build;
 use smbcloud_ascapi_frontend::await_processing::{
@@ -1222,6 +1223,11 @@ enum Command {
     Apps {
         #[command(subcommand)]
         command: AppsCommand,
+    },
+    /// Team members and invitations. Needs a key with the Admin role.
+    Users {
+        #[command(subcommand)]
+        command: UsersCommand,
     },
     /// Register or look up bundle identifiers.
     BundleIds {
@@ -2993,6 +2999,65 @@ enum AppsCommand {
 }
 
 #[derive(Subcommand)]
+enum UsersCommand {
+    /// `GET /v1/users`, with the apps each member can see.
+    List,
+    /// `GET /v1/userInvitations`, with the apps each invitation grants.
+    Invitations,
+    /// `POST /v1/userInvitations`. Least privilege by default: name each app
+    /// with `--app`; `--all-apps` has to be asked for. Sends an email.
+    Invite {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        first_name: String,
+        #[arg(long)]
+        last_name: String,
+        /// Repeatable, e.g. `--role developer`.
+        #[arg(long = "role", value_enum, required = true)]
+        roles: Vec<CliUserRole>,
+        /// An app's ASC id (see `asc apps list`). Repeatable.
+        #[arg(long = "app")]
+        apps: Vec<String>,
+        /// Grant every app instead of a list.
+        #[arg(long)]
+        all_apps: bool,
+        /// Also allow certificates, identifiers and profiles (team-wide).
+        #[arg(long)]
+        provisioning_allowed: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliUserRole {
+    Developer,
+    AppManager,
+    Marketing,
+    CustomerSupport,
+    Sales,
+    Technical,
+    ReadOnly,
+    Admin,
+    Finance,
+}
+
+impl From<CliUserRole> for UserRole {
+    fn from(value: CliUserRole) -> Self {
+        match value {
+            CliUserRole::Developer => UserRole::Developer,
+            CliUserRole::AppManager => UserRole::AppManager,
+            CliUserRole::Marketing => UserRole::Marketing,
+            CliUserRole::CustomerSupport => UserRole::CustomerSupport,
+            CliUserRole::Sales => UserRole::Sales,
+            CliUserRole::Technical => UserRole::Technical,
+            CliUserRole::ReadOnly => UserRole::ReadOnly,
+            CliUserRole::Admin => UserRole::Admin,
+            CliUserRole::Finance => UserRole::Finance,
+        }
+    }
+}
+
+#[derive(Subcommand)]
 enum BundleIdsCommand {
     /// `GET /v1/bundleIds`.
     List {
@@ -3744,6 +3809,7 @@ async fn main() -> Result<()> {
             unreachable!("handled before App Store Connect credentials")
         }
         Command::Apps { command } => run_apps(&client, &altool_auth, command, cli.dry_run).await,
+        Command::Users { command } => run_users(&client, command, cli.dry_run).await,
         Command::BundleIds { command } => run_bundle_ids(&client, command, cli.dry_run).await,
         Command::AppStoreVersions { command } => {
             run_app_store_versions(&client, command, cli.dry_run).await
@@ -4111,6 +4177,64 @@ async fn run_apps(
                 );
             }
             Ok(())
+        }
+    }
+}
+
+async fn run_users(client: &Client, command: UsersCommand, dry_run: bool) -> Result<()> {
+    match command {
+        UsersCommand::List => {
+            let mut rows = Vec::new();
+            for user in client.list_users().await? {
+                let apps = client.user_visible_app_ids(&user.id).await?;
+                rows.push(serde_json::json!({ "user": user, "visibleApps": apps }));
+            }
+            print_json(&rows)
+        }
+        UsersCommand::Invitations => {
+            let mut rows = Vec::new();
+            for invitation in client.list_user_invitations().await? {
+                let apps = client.invitation_visible_app_ids(&invitation.id).await?;
+                rows.push(serde_json::json!({ "invitation": invitation, "visibleApps": apps }));
+            }
+            print_json(&rows)
+        }
+        UsersCommand::Invite {
+            email,
+            first_name,
+            last_name,
+            roles,
+            apps,
+            all_apps,
+            provisioning_allowed,
+        } => {
+            let body = InviteRequest {
+                email,
+                first_name,
+                last_name,
+                roles: roles.into_iter().map(UserRole::from).collect(),
+                app_ids: apps,
+                all_apps,
+                provisioning_allowed,
+            }
+            .into_body()?;
+            if dry_run_guard(dry_run, &body)? {
+                return Ok(());
+            }
+            let invitation = client.invite_user(&body).await?;
+            // Read it back: what Apple stored is what the invitee will get.
+            // Apple answers 404 for a second or two after creating it, so retry.
+            let mut attempt = 0;
+            let granted = loop {
+                match client.invitation_visible_app_ids(&invitation.id).await {
+                    Err(smbcloud_ascapi_core::Error::Api { status: 404, .. }) if attempt < 5 => {
+                        attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    }
+                    other => break other?,
+                }
+            };
+            print_json(&serde_json::json!({ "invitation": invitation, "visibleApps": granted }))
         }
     }
 }
