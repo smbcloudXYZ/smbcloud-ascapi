@@ -75,7 +75,8 @@ ascapi_mcp_tools!(
     "amazon_apk_list",
     "app_category_list",
     "app_info_categories_get",
-    "app_info_categories_set"
+    "app_info_categories_set",
+    "age_rating_get"
 );
 
 #[rmcp::tool_handler(router = Self::ascapi_tool_router())]
@@ -124,7 +125,8 @@ mod tests {
     /// The canonical tool names. Adding or renaming one is a
     /// public-contract change, and this list is what makes that
     /// deliberate rather than accidental.
-    const CANONICAL_TOOL_NAMES: [&str; 47] = [
+    const CANONICAL_TOOL_NAMES: [&str; 48] = [
+        "age_rating_get",
         "app_category_list",
         "app_info_categories_get",
         "app_info_categories_set",

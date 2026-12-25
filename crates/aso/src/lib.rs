@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+pub mod age_rating;
 pub mod app;
 pub mod app_category;
 pub mod app_info;
@@ -40,6 +41,7 @@ pub mod user;
 
 /// Every extension trait in this crate, for one glob import.
 pub mod prelude {
+    pub use crate::age_rating::AgeRatingApi;
     pub use crate::app::AppsApi;
     pub use crate::app_category::AppCategoriesApi;
     pub use crate::app_info::AppInfosApi;

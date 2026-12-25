@@ -85,7 +85,8 @@ macro_rules! ascapi_mcp_tools {
         $amazon_apk_list_name:literal,
         $app_category_list_name:literal,
         $app_info_categories_get_name:literal,
-        $app_info_categories_set_name:literal
+        $app_info_categories_set_name:literal,
+        $age_rating_get_name:literal
     ) => {
         #[::rmcp::tool_router(router = ascapi_tool_router, vis = "pub(crate)")]
         impl $server {
@@ -550,6 +551,32 @@ macro_rules! ascapi_mcp_tools {
                 }
                 Ok(::rmcp::model::CallToolResult::success(vec![
                     ::rmcp::model::ContentBlock::json(&value)?,
+                ]))
+            }
+
+            #[::rmcp::tool(
+                name = $age_rating_get_name,
+                title = "Get age rating answers",
+                annotations(title = "Get age rating answers", read_only_hint = true, idempotent_hint = true),
+                description = "Purpose: read the age rating questionnaire of an AppInfo and see what is still unanswered. When to use vs siblings: app_info_list reports the resulting rating; this reports the answers behind it. Behavior: returns every answer by its API field name, plus the list of unanswered questions. Prerequisites: ASC_API_KEY, ASC_ISSUER_ID, and a readable .p8 key at ASC_PRIVATE_KEY_PATH or ~/.appstoreconnect/private_keys/AuthKey_<key-id>.p8. Failure modes: missing or unreadable credentials return an invalid-request error naming what is absent; App Store Connect errors are returned verbatim with their status. Limitations: read-only, since the answers are declarations to Apple; set them with `asc app-infos age-rating set`."
+            )]
+            async fn age_rating_get(
+                &self,
+                parameters: ::rmcp::handler::server::wrapper::Parameters<$crate::AgeRatingGetRequest>,
+            ) -> ::std::result::Result<::rmcp::model::CallToolResult, ::rmcp::model::ErrorData> {
+                #[allow(unused_imports)]
+                use ::smbcloud_ascapi_aso::prelude::*;
+                let client = Self::client()?;
+                let declaration = client
+                    .get_age_rating(&parameters.0.app_info_id)
+                    .await
+                    .map_err(|error| ::rmcp::model::ErrorData::internal_error(error.to_string(), None))?;
+                let unanswered = ::smbcloud_ascapi_aso::age_rating::unanswered(&declaration.answers);
+                Ok(::rmcp::model::CallToolResult::success(vec![
+                    ::rmcp::model::ContentBlock::json(&::serde_json::json!({
+                        "answers": declaration.answers,
+                        "unanswered": unanswered,
+                    }))?,
                 ]))
             }
 
