@@ -132,6 +132,12 @@ pub struct AppInfoLocalizationCreateRequest {
     /// Localized privacy policy URL.
     #[serde(default)]
     pub privacy_policy_url: Option<String>,
+    /// Localized privacy choices URL, where people manage collected data.
+    #[serde(default)]
+    pub privacy_choices_url: Option<String>,
+    /// Localized privacy policy text, shown on Apple TV.
+    #[serde(default)]
+    pub privacy_policy_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -147,6 +153,12 @@ pub struct AppInfoLocalizationUpdateRequest {
     /// New privacy policy URL. Omit to leave unchanged.
     #[serde(default)]
     pub privacy_policy_url: Option<String>,
+    /// New privacy choices URL, where people manage collected data. Omit to leave unchanged.
+    #[serde(default)]
+    pub privacy_choices_url: Option<String>,
+    /// New privacy policy text, shown on Apple TV. Omit to leave unchanged.
+    #[serde(default)]
+    pub privacy_policy_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]

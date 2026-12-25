@@ -31,6 +31,10 @@ pub struct AppInfoLocalizationCreateAttributes {
     pub subtitle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub privacy_policy_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_choices_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_policy_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -42,6 +46,10 @@ pub struct AppInfoLocalizationUpdateAttributes {
     pub subtitle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub privacy_policy_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_choices_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_policy_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -62,6 +70,9 @@ pub trait AppInfoLocalizationsApi {
         &self,
         app_info_id: &str,
     ) -> Result<Vec<AppInfoLocalization>>;
+
+    /// `GET /v1/appInfoLocalizations/{id}`.
+    async fn get_app_info_localization(&self, id: &str) -> Result<AppInfoLocalization>;
 
     /// `POST /v1/appInfoLocalizations` — adds a locale's name/subtitle to an
     /// `AppInfo`.
@@ -89,6 +100,13 @@ impl AppInfoLocalizationsApi for Client {
         let path = format!("/v1/appInfos/{app_info_id}/appInfoLocalizations");
         self.list_all::<AppInfoLocalizationAttributes>(&path, &[])
             .await
+    }
+
+    async fn get_app_info_localization(&self, id: &str) -> Result<AppInfoLocalization> {
+        let path = format!("/v1/appInfoLocalizations/{id}");
+        let doc: Document<AppInfoLocalizationAttributes> =
+            self.request(Method::GET, &path, &[], None::<&()>).await?;
+        Ok(doc.data)
     }
 
     async fn create_app_info_localization(
@@ -138,5 +156,73 @@ impl AppInfoLocalizationsApi for Client {
         let path = format!("/v1/appInfoLocalizations/{id}");
         self.request_no_content::<()>(Method::DELETE, &path, &[], None)
             .await
+    }
+}
+
+/// Names of the fields in `sent` that `stored` does not hold exactly.
+pub fn mismatched_fields(
+    sent: &AppInfoLocalizationUpdateAttributes,
+    stored: &AppInfoLocalizationAttributes,
+) -> Vec<&'static str> {
+    [
+        ("name", &sent.name, &stored.name),
+        ("subtitle", &sent.subtitle, &stored.subtitle),
+        (
+            "privacyPolicyUrl",
+            &sent.privacy_policy_url,
+            &stored.privacy_policy_url,
+        ),
+        (
+            "privacyChoicesUrl",
+            &sent.privacy_choices_url,
+            &stored.privacy_choices_url,
+        ),
+        (
+            "privacyPolicyText",
+            &sent.privacy_policy_text,
+            &stored.privacy_policy_text,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, sent, stored)| sent.is_some() && sent != stored)
+    .map(|(name, _, _)| name)
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn privacy_fields_use_apples_names_and_unset_ones_are_left_out() {
+        let update = AppInfoLocalizationUpdateAttributes {
+            privacy_policy_url: Some("https://example.com/privacy".into()),
+            privacy_choices_url: Some("https://example.com/choices".into()),
+            privacy_policy_text: Some("We collect nothing.".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&update).unwrap(),
+            serde_json::json!({
+                "privacyPolicyUrl": "https://example.com/privacy",
+                "privacyChoicesUrl": "https://example.com/choices",
+                "privacyPolicyText": "We collect nothing."
+            })
+        );
+    }
+
+    #[test]
+    fn a_read_back_names_only_the_sent_fields_that_differ() {
+        let sent = AppInfoLocalizationUpdateAttributes {
+            name: Some("App".into()),
+            privacy_policy_url: Some("https://example.com/privacy".into()),
+            ..Default::default()
+        };
+        let stored: AppInfoLocalizationAttributes = serde_json::from_value(serde_json::json!({
+            "locale": "en-US", "name": "App", "subtitle": "Kept",
+            "privacyPolicyUrl": null
+        }))
+        .unwrap();
+        assert_eq!(mismatched_fields(&sent, &stored), ["privacyPolicyUrl"]);
     }
 }

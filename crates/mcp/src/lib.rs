@@ -497,6 +497,8 @@ macro_rules! ascapi_mcp_tools {
                     name: request.name,
                     subtitle: request.subtitle,
                     privacy_policy_url: request.privacy_policy_url,
+                    privacy_choices_url: request.privacy_choices_url,
+                    privacy_policy_text: request.privacy_policy_text,
                 };
                 let value = client
                     .create_app_info_localization(&request.app_info_id, attributes)
@@ -527,6 +529,8 @@ macro_rules! ascapi_mcp_tools {
                     name: request.name,
                     subtitle: request.subtitle,
                     privacy_policy_url: request.privacy_policy_url,
+                    privacy_choices_url: request.privacy_choices_url,
+                    privacy_policy_text: request.privacy_policy_text,
                 };
                 let value = client
                     .update_app_info_localization(&request.id, attributes)
