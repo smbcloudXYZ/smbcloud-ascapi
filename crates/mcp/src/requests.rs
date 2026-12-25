@@ -413,3 +413,9 @@ pub struct AppInfoCategoriesSetRequest {
     #[serde(default)]
     pub secondary_subcategories: Vec<String>,
 }
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+pub struct AgeRatingGetRequest {
+    /// AppInfo id whose age rating answers to read. Use app_info_list to find it.
+    pub app_info_id: String,
+}

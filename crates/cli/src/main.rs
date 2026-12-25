@@ -6,6 +6,7 @@ use smbcloud_ascapi_appgallery::{
     PhasedRelease as AppGalleryPhasedRelease, ReleaseTimeChange as AppGalleryReleaseTimeChange,
     Submit as AppGallerySubmit,
 };
+use smbcloud_ascapi_aso::age_rating;
 use smbcloud_ascapi_aso::app::AppUpdateAttributes;
 use smbcloud_ascapi_aso::app_info::AppInfoCategories;
 use smbcloud_ascapi_aso::app_info_localization::{
@@ -1258,7 +1259,7 @@ enum Command {
         #[command(subcommand)]
         command: AppCategoriesCommand,
     },
-    /// The app-wide record behind a listing: its categories.
+    /// The app-wide record behind a listing: categories and age rating.
     AppInfos {
         #[command(subcommand)]
         command: AppInfosCommand,
@@ -3257,7 +3258,26 @@ enum AppCategoriesCommand {
 }
 
 #[derive(Subcommand)]
+enum AgeRatingCommand {
+    /// Print the answers as JSON; unanswered questions go to stderr.
+    Get { app_info_id: String },
+    /// Send the answers in a JSON file, using the field names `get` prints.
+    /// Fields left out or `null` are not sent. These are declarations to
+    /// Apple, so write each one yourself.
+    Set {
+        app_info_id: String,
+        #[arg(long)]
+        file: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
 enum AppInfosCommand {
+    /// The age rating questionnaire.
+    AgeRating {
+        #[command(subcommand)]
+        command: AgeRatingCommand,
+    },
     /// The categories set on an AppInfo (find the id with `apps infos`).
     Categories { app_info_id: String },
     /// Set categories by id (see `app-categories list`). Only the flags given
@@ -4702,6 +4722,7 @@ async fn run_app_categories(client: &Client, command: AppCategoriesCommand) -> R
 
 async fn run_app_infos(client: &Client, command: AppInfosCommand, dry_run: bool) -> Result<()> {
     match command {
+        AppInfosCommand::AgeRating { command } => run_age_rating(client, command, dry_run).await,
         AppInfosCommand::Categories { app_info_id } => {
             print_json(&client.get_app_info_categories(&app_info_id).await?)
         }
@@ -4739,6 +4760,59 @@ async fn run_app_infos(client: &Client, command: AppInfosCommand, dry_run: bool)
             }
             Ok(())
         }
+    }
+}
+
+async fn run_age_rating(client: &Client, command: AgeRatingCommand, dry_run: bool) -> Result<()> {
+    match command {
+        AgeRatingCommand::Get { app_info_id } => {
+            let declaration = client.get_age_rating(&app_info_id).await?;
+            print_json(&declaration.answers)?;
+            warn_unanswered(&declaration.answers);
+            Ok(())
+        }
+        AgeRatingCommand::Set { app_info_id, file } => {
+            let text = std::fs::read_to_string(&file)
+                .with_context(|| format!("--file: cannot read {}", file.display()))?;
+            let value = serde_json::from_str(&text)
+                .with_context(|| format!("--file: {} is not JSON", file.display()))?;
+            let answers = age_rating::parse_answers(value).map_err(anyhow::Error::msg)?;
+            if dry_run_guard(dry_run, &answers)? {
+                return Ok(());
+            }
+            let declaration = client.get_age_rating(&app_info_id).await?;
+            client.update_age_rating(&declaration.id, &answers).await?;
+            let stored = client.get_age_rating(&app_info_id).await?.answers;
+            print_json(&stored)?;
+            let mismatched = age_rating::mismatched(&answers, &stored);
+            if !mismatched.is_empty() {
+                anyhow::bail!(
+                    "read-back mismatch on {app_info_id}: {}",
+                    mismatched.join(", ")
+                );
+            }
+            warn_unanswered(&stored);
+            let app_info = client.get_app_info(&app_info_id).await?;
+            eprintln!(
+                "App Store age rating: {}",
+                app_info
+                    .attributes
+                    .app_store_age_rating
+                    .as_deref()
+                    .unwrap_or("not rated yet")
+            );
+            Ok(())
+        }
+    }
+}
+
+fn warn_unanswered(answers: &age_rating::AgeRatingAnswers) {
+    let missing = age_rating::unanswered(answers);
+    if !missing.is_empty() {
+        eprintln!(
+            "warning: not answered: {} (Apple asks some only depending on other answers)",
+            missing.join(", ")
+        );
     }
 }
 
