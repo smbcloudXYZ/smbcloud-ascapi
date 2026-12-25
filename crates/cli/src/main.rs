@@ -7,6 +7,7 @@ use smbcloud_ascapi_appgallery::{
     Submit as AppGallerySubmit,
 };
 use smbcloud_ascapi_aso::app::AppUpdateAttributes;
+use smbcloud_ascapi_aso::app_info::AppInfoCategories;
 use smbcloud_ascapi_aso::app_info_localization::{
     self, AppInfoLocalizationCreateAttributes, AppInfoLocalizationUpdateAttributes,
 };
@@ -1251,6 +1252,16 @@ enum Command {
     ReviewSubmissions {
         #[command(subcommand)]
         command: ReviewSubmissionsCommand,
+    },
+    /// The category ids an app can be listed under.
+    AppCategories {
+        #[command(subcommand)]
+        command: AppCategoriesCommand,
+    },
+    /// The app-wide record behind a listing: its categories.
+    AppInfos {
+        #[command(subcommand)]
+        command: AppInfosCommand,
     },
     /// Localized name/subtitle for an app's AppInfo.
     AppInfoLocalizations {
@@ -3236,6 +3247,37 @@ struct PrivacyArgs {
 }
 
 #[derive(Subcommand)]
+enum AppCategoriesCommand {
+    /// Top-level category ids with their subcategories.
+    List {
+        /// Only the categories offered on this platform.
+        #[arg(long, value_enum)]
+        platform: Option<CliPlatform>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AppInfosCommand {
+    /// The categories set on an AppInfo (find the id with `apps infos`).
+    Categories { app_info_id: String },
+    /// Set categories by id (see `app-categories list`). Only the flags given
+    /// are sent, and they are read back.
+    SetCategories {
+        app_info_id: String,
+        #[arg(long)]
+        primary: Option<String>,
+        /// Repeatable, at most twice.
+        #[arg(long = "primary-subcategory")]
+        primary_subcategories: Vec<String>,
+        #[arg(long)]
+        secondary: Option<String>,
+        /// Repeatable, at most twice.
+        #[arg(long = "secondary-subcategory")]
+        secondary_subcategories: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum AppInfoLocalizationsCommand {
     List {
         app_info_id: String,
@@ -3881,6 +3923,8 @@ async fn main() -> Result<()> {
         Command::AppStoreReviewDetails { command } => {
             run_app_store_review_details(&client, command, cli.dry_run).await
         }
+        Command::AppCategories { command } => run_app_categories(&client, command).await,
+        Command::AppInfos { command } => run_app_infos(&client, command, cli.dry_run).await,
         Command::AppInfoLocalizations { command } => {
             run_app_info_localizations(&client, command, cli.dry_run).await
         }
@@ -4642,6 +4686,58 @@ async fn run_subscriptions(
                 );
             }
             print_json(&back)
+        }
+    }
+}
+
+async fn run_app_categories(client: &Client, command: AppCategoriesCommand) -> Result<()> {
+    match command {
+        AppCategoriesCommand::List { platform } => print_json(
+            &client
+                .list_app_categories(platform.map(Platform::from))
+                .await?,
+        ),
+    }
+}
+
+async fn run_app_infos(client: &Client, command: AppInfosCommand, dry_run: bool) -> Result<()> {
+    match command {
+        AppInfosCommand::Categories { app_info_id } => {
+            print_json(&client.get_app_info_categories(&app_info_id).await?)
+        }
+        AppInfosCommand::SetCategories {
+            app_info_id,
+            primary,
+            primary_subcategories,
+            secondary,
+            secondary_subcategories,
+        } => {
+            let categories = AppInfoCategories::new(
+                primary,
+                primary_subcategories,
+                secondary,
+                secondary_subcategories,
+            )
+            .map_err(anyhow::Error::msg)?;
+            if categories.is_empty() {
+                anyhow::bail!("nothing to set: pass --primary, --secondary or a subcategory");
+            }
+            if dry_run_guard(dry_run, &categories.relationships())? {
+                return Ok(());
+            }
+            client
+                .set_app_info_categories(&app_info_id, &categories)
+                .await?;
+            let stored = client.get_app_info_categories(&app_info_id).await?;
+            print_json(&stored)?;
+            let mismatched = categories.mismatched(&stored);
+            if !mismatched.is_empty() {
+                anyhow::bail!(
+                    "read-back mismatch on {app_info_id}: {}",
+                    mismatched.join(", ")
+                );
+            }
+            Ok(())
         }
     }
 }

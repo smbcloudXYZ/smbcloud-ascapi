@@ -21,6 +21,7 @@
 //! ```
 
 pub mod app;
+pub mod app_category;
 pub mod app_info;
 pub mod app_info_localization;
 pub mod app_screenshot;
@@ -40,6 +41,7 @@ pub mod user;
 /// Every extension trait in this crate, for one glob import.
 pub mod prelude {
     pub use crate::app::AppsApi;
+    pub use crate::app_category::AppCategoriesApi;
     pub use crate::app_info::AppInfosApi;
     pub use crate::app_info_localization::AppInfoLocalizationsApi;
     pub use crate::app_screenshot::AppScreenshotsApi;
