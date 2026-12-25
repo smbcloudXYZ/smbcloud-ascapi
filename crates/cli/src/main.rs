@@ -8,7 +8,7 @@ use smbcloud_ascapi_appgallery::{
 };
 use smbcloud_ascapi_aso::app::AppUpdateAttributes;
 use smbcloud_ascapi_aso::app_info_localization::{
-    AppInfoLocalizationCreateAttributes, AppInfoLocalizationUpdateAttributes,
+    self, AppInfoLocalizationCreateAttributes, AppInfoLocalizationUpdateAttributes,
 };
 use smbcloud_ascapi_aso::app_screenshot_set::{
     AppScreenshotSetCreateAttributes, ScreenshotDisplayType,
@@ -2910,6 +2910,9 @@ enum AppsCommand {
         app_id: String,
         #[arg(long)]
         primary_locale: Option<String>,
+        /// The content rights declaration. Read back after the write.
+        #[arg(long, value_enum)]
+        content_rights: Option<CliContentRights>,
     },
     /// `GET /v1/apps/{id}/appInfos`.
     Infos { app_id: String },
@@ -3026,6 +3029,21 @@ enum UsersCommand {
         #[arg(long)]
         provisioning_allowed: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliContentRights {
+    DoesNotUseThirdPartyContent,
+    UsesThirdPartyContent,
+}
+
+impl CliContentRights {
+    fn as_api(self) -> &'static str {
+        match self {
+            CliContentRights::DoesNotUseThirdPartyContent => "DOES_NOT_USE_THIRD_PARTY_CONTENT",
+            CliContentRights::UsesThirdPartyContent => "USES_THIRD_PARTY_CONTENT",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -3201,6 +3219,22 @@ enum SubscriptionsCommand {
     },
 }
 
+#[derive(clap::Args)]
+struct PrivacyArgs {
+    /// Privacy Policy URL. App Review requires one.
+    #[arg(long)]
+    privacy_policy_url: Option<String>,
+    /// Privacy Choices URL, where people manage what was collected.
+    #[arg(long)]
+    privacy_choices_url: Option<String>,
+    /// Privacy policy text, shown on Apple TV.
+    #[arg(long)]
+    privacy_policy_text: Option<String>,
+    /// Read `privacyPolicyText` from a UTF-8 file; one trailing newline is dropped.
+    #[arg(long, conflicts_with = "privacy_policy_text")]
+    privacy_policy_text_file: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum AppInfoLocalizationsCommand {
     List {
@@ -3214,13 +3248,25 @@ enum AppInfoLocalizationsCommand {
         name: String,
         #[arg(long)]
         subtitle: Option<String>,
+        #[command(flatten)]
+        privacy: PrivacyArgs,
+        /// Skip reading the localization back after writing it.
+        #[arg(long)]
+        no_verify: bool,
     },
+    /// Only the flags given are sent. The localization is read back and the
+    /// command fails if a sent field is not stored exactly.
     Update {
         id: String,
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         subtitle: Option<String>,
+        #[command(flatten)]
+        privacy: PrivacyArgs,
+        /// Skip reading the localization back after writing it.
+        #[arg(long)]
+        no_verify: bool,
     },
     Delete {
         id: String,
@@ -3587,6 +3633,24 @@ async fn verify_localization(
         .collect::<Vec<_>>()
         .join(", ");
     anyhow::bail!("read-back mismatch on {id}: {details}")
+}
+
+/// Read the app info localization back and fail if a sent field differs.
+async fn verify_app_info_localization(
+    client: &Client,
+    id: &str,
+    sent: &AppInfoLocalizationUpdateAttributes,
+    no_verify: bool,
+) -> Result<()> {
+    if no_verify {
+        return Ok(());
+    }
+    let stored = client.get_app_info_localization(id).await?;
+    let mismatched = app_info_localization::mismatched_fields(sent, &stored.attributes);
+    if mismatched.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!("read-back mismatch on {id}: {}", mismatched.join(", "))
 }
 
 /// Validate a `--version-string` before sending it. Apple takes one to
@@ -4045,15 +4109,25 @@ async fn run_apps(
         AppsCommand::Update {
             app_id,
             primary_locale,
+            content_rights,
         } => {
             let attributes = AppUpdateAttributes {
                 primary_locale,
-                content_rights_declaration: None,
+                content_rights_declaration: content_rights
+                    .map(|rights| rights.as_api().to_string()),
             };
             if dry_run_guard(dry_run, &attributes)? {
                 return Ok(());
             }
-            print_json(&client.update_app(&app_id, attributes).await?)
+            let sent = attributes.content_rights_declaration.clone();
+            print_json(&client.update_app(&app_id, attributes).await?)?;
+            if let Some(sent) = sent {
+                let stored = client.get_app(&app_id).await?;
+                if stored.attributes.content_rights_declaration.as_deref() != Some(sent.as_str()) {
+                    anyhow::bail!("read-back mismatch on {app_id}: contentRightsDeclaration");
+                }
+            }
+            Ok(())
         }
         AppsCommand::Infos { app_id } => print_json(&client.list_app_infos(&app_id).await?),
         AppsCommand::Builds {
@@ -4586,32 +4660,64 @@ async fn run_app_info_localizations(
             locale,
             name,
             subtitle,
+            privacy,
+            no_verify,
         } => {
+            let privacy_policy_text = text_arg(
+                privacy.privacy_policy_text,
+                privacy.privacy_policy_text_file,
+                "--privacy-policy-text-file",
+            )?;
             let attributes = AppInfoLocalizationCreateAttributes {
                 locale,
                 name,
                 subtitle,
-                privacy_policy_url: None,
+                privacy_policy_url: privacy.privacy_policy_url,
+                privacy_choices_url: privacy.privacy_choices_url,
+                privacy_policy_text,
             };
             if dry_run_guard(dry_run, &attributes)? {
                 return Ok(());
             }
-            print_json(
-                &client
-                    .create_app_info_localization(&app_info_id, attributes)
-                    .await?,
-            )
+            let sent = AppInfoLocalizationUpdateAttributes {
+                name: Some(attributes.name.clone()),
+                subtitle: attributes.subtitle.clone(),
+                privacy_policy_url: attributes.privacy_policy_url.clone(),
+                privacy_choices_url: attributes.privacy_choices_url.clone(),
+                privacy_policy_text: attributes.privacy_policy_text.clone(),
+            };
+            let created = client
+                .create_app_info_localization(&app_info_id, attributes)
+                .await?;
+            print_json(&created)?;
+            verify_app_info_localization(client, &created.id, &sent, no_verify).await
         }
-        AppInfoLocalizationsCommand::Update { id, name, subtitle } => {
+        AppInfoLocalizationsCommand::Update {
+            id,
+            name,
+            subtitle,
+            privacy,
+            no_verify,
+        } => {
+            let privacy_policy_text = text_arg(
+                privacy.privacy_policy_text,
+                privacy.privacy_policy_text_file,
+                "--privacy-policy-text-file",
+            )?;
             let attributes = AppInfoLocalizationUpdateAttributes {
                 name,
                 subtitle,
-                privacy_policy_url: None,
+                privacy_policy_url: privacy.privacy_policy_url,
+                privacy_choices_url: privacy.privacy_choices_url,
+                privacy_policy_text,
             };
             if dry_run_guard(dry_run, &attributes)? {
                 return Ok(());
             }
-            print_json(&client.update_app_info_localization(&id, attributes).await?)
+            let sent = attributes.clone();
+            let updated = client.update_app_info_localization(&id, attributes).await?;
+            print_json(&updated)?;
+            verify_app_info_localization(client, &updated.id, &sent, no_verify).await
         }
         AppInfoLocalizationsCommand::Delete { id } => {
             if dry_run {
