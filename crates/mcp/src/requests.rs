@@ -381,3 +381,35 @@ pub struct AmazonAppRequest {
     /// Amazon Appstore app id, e.g. `amzn1.devportal.mobileapp.<hex>`.
     pub app_id: String,
 }
+
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+pub struct AppCategoryListRequest {
+    /// Only categories offered on this platform: ios, mac_os, tv_os or
+    /// vision_os. Omit for all of them.
+    #[serde(default)]
+    pub platform: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+pub struct AppInfoCategoriesRequest {
+    /// AppInfo id whose categories to read. Use app_info_list to find it.
+    pub app_info_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+pub struct AppInfoCategoriesSetRequest {
+    /// AppInfo id to set categories on.
+    pub app_info_id: String,
+    /// Primary category id, e.g. FINANCE. Omit to leave unchanged.
+    #[serde(default)]
+    pub primary_category: Option<String>,
+    /// Up to two subcategory ids of the primary category.
+    #[serde(default)]
+    pub primary_subcategories: Vec<String>,
+    /// Secondary category id. Omit to leave unchanged.
+    #[serde(default)]
+    pub secondary_category: Option<String>,
+    /// Up to two subcategory ids of the secondary category.
+    #[serde(default)]
+    pub secondary_subcategories: Vec<String>,
+}

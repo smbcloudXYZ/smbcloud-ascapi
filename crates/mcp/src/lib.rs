@@ -82,7 +82,10 @@ macro_rules! ascapi_mcp_tools {
         $msstore_submission_status_name:literal,
         $msstore_listing_get_name:literal,
         $amazon_edit_get_name:literal,
-        $amazon_apk_list_name:literal
+        $amazon_apk_list_name:literal,
+        $app_category_list_name:literal,
+        $app_info_categories_get_name:literal,
+        $app_info_categories_set_name:literal
     ) => {
         #[::rmcp::tool_router(router = ascapi_tool_router, vis = "pub(crate)")]
         impl $server {
@@ -446,6 +449,105 @@ macro_rules! ascapi_mcp_tools {
                     .get_app_store_version_build(&request.id)
                     .await
                     .map_err(|error| ::rmcp::model::ErrorData::internal_error(error.to_string(), None))?;
+                Ok(::rmcp::model::CallToolResult::success(vec![
+                    ::rmcp::model::ContentBlock::json(&value)?,
+                ]))
+            }
+
+            #[::rmcp::tool(
+                name = $app_category_list_name,
+                title = "List app categories",
+                annotations(title = "List app categories", read_only_hint = true, idempotent_hint = true),
+                description = "Purpose: list the category ids an app can be listed under, with their subcategories. When to use vs siblings: call this before app_info_categories_set so no id is guessed. Behavior: returns each top-level category with its platforms and subcategory ids, optionally only those offered on one platform. Prerequisites: ASC_API_KEY, ASC_ISSUER_ID, and a readable .p8 key at ASC_PRIVATE_KEY_PATH or ~/.appstoreconnect/private_keys/AuthKey_<key-id>.p8. Failure modes: missing or unreadable credentials return an invalid-request error naming what is absent; App Store Connect errors are returned verbatim with their status. Limitations: ids only; App Store Connect does not return localized category names."
+            )]
+            async fn app_category_list(
+                &self,
+                parameters: ::rmcp::handler::server::wrapper::Parameters<$crate::AppCategoryListRequest>,
+            ) -> ::std::result::Result<::rmcp::model::CallToolResult, ::rmcp::model::ErrorData> {
+                #[allow(unused_imports)]
+                use ::smbcloud_ascapi_aso::prelude::*;
+                let client = Self::client()?;
+                let request = parameters.0;
+                let platform = request
+                    .platform
+                    .as_deref()
+                    .map(::smbcloud_ascapi_frontend::platform_from_str)
+                    .transpose()
+                    .map_err(|error| ::rmcp::model::ErrorData::invalid_params(error, None))?;
+                let value = client
+                    .list_app_categories(platform)
+                    .await
+                    .map_err(|error| ::rmcp::model::ErrorData::internal_error(error.to_string(), None))?;
+                Ok(::rmcp::model::CallToolResult::success(vec![
+                    ::rmcp::model::ContentBlock::json(&value)?,
+                ]))
+            }
+
+            #[::rmcp::tool(
+                name = $app_info_categories_get_name,
+                title = "Get an app's categories",
+                annotations(title = "Get an app's categories", read_only_hint = true, idempotent_hint = true),
+                description = "Purpose: read the categories set on an AppInfo. When to use vs siblings: app_info_list finds the AppInfo and reports its state; this reports which categories it has. Behavior: returns the primary and secondary category and their subcategory ids, null where unset. Prerequisites: ASC_API_KEY, ASC_ISSUER_ID, and a readable .p8 key at ASC_PRIVATE_KEY_PATH or ~/.appstoreconnect/private_keys/AuthKey_<key-id>.p8. Failure modes: missing or unreadable credentials return an invalid-request error naming what is absent; App Store Connect errors are returned verbatim with their status. Limitations: reads one AppInfo, and an app under review can have two."
+            )]
+            async fn app_info_categories_get(
+                &self,
+                parameters: ::rmcp::handler::server::wrapper::Parameters<$crate::AppInfoCategoriesRequest>,
+            ) -> ::std::result::Result<::rmcp::model::CallToolResult, ::rmcp::model::ErrorData> {
+                #[allow(unused_imports)]
+                use ::smbcloud_ascapi_aso::prelude::*;
+                let client = Self::client()?;
+                let request = parameters.0;
+                let value = client
+                    .get_app_info_categories(&request.app_info_id)
+                    .await
+                    .map_err(|error| ::rmcp::model::ErrorData::internal_error(error.to_string(), None))?;
+                Ok(::rmcp::model::CallToolResult::success(vec![
+                    ::rmcp::model::ContentBlock::json(&value)?,
+                ]))
+            }
+
+            #[::rmcp::tool(
+                name = $app_info_categories_set_name,
+                title = "Set an app's categories",
+                annotations(title = "Set an app's categories", read_only_hint = false, destructive_hint = false, idempotent_hint = true),
+                description = "Purpose: set an app's primary and secondary categories, which a first submission requires. When to use vs siblings: use app_category_list for valid ids and app_info_categories_get to see the current ones. Behavior: sends only the slots provided, reads the categories back, and fails if one is not stored as sent. Prerequisites: ASC_API_KEY, ASC_ISSUER_ID, and a readable .p8 key at ASC_PRIVATE_KEY_PATH or ~/.appstoreconnect/private_keys/AuthKey_<key-id>.p8. Failure modes: missing or unreadable credentials return an invalid-request error naming what is absent; App Store Connect errors are returned verbatim with their status. Limitations: only an editable AppInfo accepts changes, and a slot cannot be cleared."
+            )]
+            async fn app_info_categories_set(
+                &self,
+                parameters: ::rmcp::handler::server::wrapper::Parameters<$crate::AppInfoCategoriesSetRequest>,
+            ) -> ::std::result::Result<::rmcp::model::CallToolResult, ::rmcp::model::ErrorData> {
+                #[allow(unused_imports)]
+                use ::smbcloud_ascapi_aso::prelude::*;
+                let client = Self::client()?;
+                let request = parameters.0;
+                let categories = ::smbcloud_ascapi_aso::app_info::AppInfoCategories::new(
+                    request.primary_category,
+                    request.primary_subcategories,
+                    request.secondary_category,
+                    request.secondary_subcategories,
+                )
+                .map_err(|error| ::rmcp::model::ErrorData::invalid_params(error, None))?;
+                if categories.is_empty() {
+                    return Err(::rmcp::model::ErrorData::invalid_params(
+                        "nothing to set: give a category or a subcategory",
+                        None,
+                    ));
+                }
+                client
+                    .set_app_info_categories(&request.app_info_id, &categories)
+                    .await
+                    .map_err(|error| ::rmcp::model::ErrorData::internal_error(error.to_string(), None))?;
+                let value = client
+                    .get_app_info_categories(&request.app_info_id)
+                    .await
+                    .map_err(|error| ::rmcp::model::ErrorData::internal_error(error.to_string(), None))?;
+                let mismatched = categories.mismatched(&value);
+                if !mismatched.is_empty() {
+                    return Err(::rmcp::model::ErrorData::internal_error(
+                        format!("read-back mismatch: {}", mismatched.join(", ")),
+                        None,
+                    ));
+                }
                 Ok(::rmcp::model::CallToolResult::success(vec![
                     ::rmcp::model::ContentBlock::json(&value)?,
                 ]))
