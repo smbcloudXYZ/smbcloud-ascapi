@@ -33,4 +33,4 @@ See the [API docs](https://docs.rs/smbcloud-ascapi-reports).
 
 ## Copyright
 
-© 2026 PT Sigit Mitra Bangun ([smbCloud](https://smbcloud.xyz)).
+© 2026 Seto Elkahfi ([smbCloud](https://smbcloud.xyz)). Distributed by [Splitfire AB](https://5mb.app).
