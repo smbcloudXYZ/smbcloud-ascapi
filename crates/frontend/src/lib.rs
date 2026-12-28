@@ -31,6 +31,7 @@ pub mod env;
 #[cfg(target_os = "macos")]
 pub mod keychain;
 pub mod msstore;
+pub mod ondestore;
 pub mod play;
 pub mod profiles;
 pub mod release_controls;

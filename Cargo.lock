@@ -1928,6 +1928,7 @@ dependencies = [
  "smbcloud-ascapi-aso",
  "smbcloud-ascapi-core",
  "smbcloud-ascapi-msstore",
+ "smbcloud-ascapi-ondestore",
  "smbcloud-ascapi-play",
  "smbcloud-ascapi-signing",
  "smbcloud-ascapi-xiaomi",
@@ -1969,6 +1970,16 @@ version = "0.7.0"
 dependencies = [
  "reqwest",
  "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "smbcloud-ascapi-ondestore"
+version = "0.7.0"
+dependencies = [
+ "reqwest",
  "serde_json",
  "thiserror",
  "tokio",

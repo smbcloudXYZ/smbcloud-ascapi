@@ -1,0 +1,20 @@
+[package]
+name = "smbcloud-ascapi-ondestore"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Onde Store Connect API client: apps, GitHub release imports, submission and release."
+readme = "README.md"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+reqwest = { workspace = true, features = ["json", "rustls-tls-native-roots"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
