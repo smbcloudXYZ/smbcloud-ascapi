@@ -973,6 +973,134 @@ enum AmazonTargetingCommand {
 }
 
 #[derive(Subcommand)]
+enum OndeStoreCommand {
+    /// Who the key belongs to
+    Me,
+    /// Your apps
+    Apps {
+        #[command(subcommand)]
+        command: OndeStoreAppsCommand,
+    },
+    /// GitHub releases of the linked repository that can be imported
+    Releases { app_id: String },
+    /// Versions: import a release, submit it, release it. Approving a review is
+    /// done in the browser.
+    Versions {
+        #[command(subcommand)]
+        command: OndeStoreVersionsCommand,
+    },
+}
+
+#[derive(Subcommand)]
+// Built once, from the arguments.
+#[allow(clippy::large_enum_variant)]
+enum OndeStoreAppsCommand {
+    /// Every app of the account
+    List,
+    /// One app with its versions and builds. APP_ID is its bundle ID.
+    Get { app_id: String },
+    /// Reserve a bundle ID and start a listing
+    Create {
+        #[arg(long)]
+        bundle_id: String,
+        #[arg(long)]
+        name: String,
+        /// productivity, developer, creativity, finance, education, lifestyle
+        /// or music
+        #[arg(long)]
+        category: String,
+    },
+    /// Change the listing, the price or the countries. Only the options given
+    /// are changed.
+    Update {
+        app_id: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        subtitle: Option<String>,
+        #[arg(long)]
+        category: Option<String>,
+        #[arg(long, conflicts_with = "description_file")]
+        description: Option<String>,
+        #[arg(long)]
+        description_file: Option<PathBuf>,
+        #[arg(long)]
+        keywords: Option<String>,
+        #[arg(long)]
+        support_url: Option<String>,
+        #[arg(long)]
+        privacy_url: Option<String>,
+        /// What the app's AI runs on: none, on-device or onde-cloud
+        #[arg(long)]
+        inference: Option<String>,
+        /// "free", or euros such as 4.99
+        #[arg(long)]
+        price: Option<String>,
+        /// "worldwide", or two-letter codes such as SE,NO
+        #[arg(long)]
+        countries: Option<String>,
+    },
+    /// Link the GitHub repository whose releases become builds (store operator
+    /// only)
+    SetSource {
+        app_id: String,
+        /// owner/name
+        #[arg(long)]
+        repo: String,
+        /// The part of a release tag before the version, e.g. "app-v"
+        #[arg(long, default_value = "")]
+        tag_prefix: String,
+    },
+}
+
+#[derive(clap::Args)]
+struct OndeStoreVersion {
+    app_id: String,
+    version: String,
+    /// stable or beta
+    #[arg(long, default_value = "stable", value_parser = ["stable", "beta"])]
+    channel: String,
+}
+
+#[derive(Subcommand)]
+enum OndeStoreVersionsCommand {
+    /// One version with its state and history
+    Get(OndeStoreVersion),
+    /// Make a version from a published GitHub release (store operator only)
+    Import {
+        app_id: String,
+        /// The release's tag, e.g. "app-v1.2.0"
+        #[arg(long)]
+        tag: String,
+        #[arg(long, default_value = "stable", value_parser = ["stable", "beta"])]
+        channel: String,
+    },
+    /// What's New and the minimum macOS
+    Update {
+        #[command(flatten)]
+        target: OndeStoreVersion,
+        #[arg(long, conflicts_with = "whats_new_file")]
+        whats_new: Option<String>,
+        #[arg(long)]
+        whats_new_file: Option<PathBuf>,
+        #[arg(long)]
+        minimum_macos: Option<String>,
+    },
+    /// Send the version to review
+    Submit {
+        #[command(flatten)]
+        target: OndeStoreVersion,
+        /// Release as soon as review approves
+        #[arg(long)]
+        auto_release: bool,
+    },
+    /// Take a version back that review hasn't started on
+    Withdraw(OndeStoreVersion),
+    /// Put an approved version on the store
+    Release(OndeStoreVersion),
+}
+
+#[derive(Subcommand)]
 enum XiaomiCommand {
     /// Orders in a window of up to 30 days (POST /third-api/order/v1/query).
     /// Xiaomi must allowlist the account first (overseas-dev@xiaomi.com);
@@ -1220,6 +1348,19 @@ enum Command {
         xiaomi_env: Option<PathBuf>,
         #[command(subcommand)]
         command: XiaomiCommand,
+    },
+    /// Onde Store Connect: apps, listings, GitHub release imports, submission
+    /// and release. Uses an API key from connect.ondestore.com, not the App
+    /// Store Connect key.
+    OndeStore {
+        /// File holding the API key. Falls back to `ONDE_STORE_API_KEY`.
+        #[arg(long, global = true)]
+        key_file: Option<PathBuf>,
+        /// Another host, for testing. Defaults to connect.ondestore.com.
+        #[arg(long, global = true)]
+        url: Option<String>,
+        #[command(subcommand)]
+        command: OndeStoreCommand,
     },
     /// Look up apps by bundle ID, or a specific app by its ASC app ID.
     Apps {
@@ -1657,6 +1798,153 @@ async fn run_amazon(
             }
         },
     }
+}
+
+/// The text itself, or what the file holds.
+fn text_or_file(text: Option<String>, file: Option<PathBuf>) -> Result<Option<String>> {
+    match file {
+        Some(path) => Ok(Some(
+            std::fs::read_to_string(&path).with_context(|| format!("reading {path:?}"))?,
+        )),
+        None => Ok(text),
+    }
+}
+
+fn fields<const N: usize>(
+    pairs: [(&str, Option<String>); N],
+) -> serde_json::Map<String, serde_json::Value> {
+    pairs
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|v| (key.to_string(), v.into())))
+        .collect()
+}
+
+async fn run_onde_store(
+    key_file: Option<&std::path::Path>,
+    url: Option<&str>,
+    command: OndeStoreCommand,
+    dry_run: bool,
+) -> Result<()> {
+    use smbcloud_ascapi_frontend::ondestore::{self, Step};
+    let client = ondestore::ondestore_client(key_file, url).map_err(|e| anyhow::anyhow!(e))?;
+    let value = match command {
+        OndeStoreCommand::Me => ondestore::me(&client).await,
+        OndeStoreCommand::Releases { app_id } => ondestore::releases(&client, &app_id).await,
+        OndeStoreCommand::Apps { command } => match command {
+            OndeStoreAppsCommand::List => ondestore::list_apps(&client).await,
+            OndeStoreAppsCommand::Get { app_id } => ondestore::get_app(&client, &app_id).await,
+            OndeStoreAppsCommand::Create {
+                bundle_id,
+                name,
+                category,
+            } => ondestore::create_app(&client, &bundle_id, &name, &category, dry_run).await,
+            OndeStoreAppsCommand::Update {
+                app_id,
+                name,
+                subtitle,
+                category,
+                description,
+                description_file,
+                keywords,
+                support_url,
+                privacy_url,
+                inference,
+                price,
+                countries,
+            } => {
+                let listing = fields([
+                    ("name", name),
+                    ("subtitle", subtitle),
+                    ("category", category),
+                    ("description", text_or_file(description, description_file)?),
+                    ("keywords", keywords),
+                    ("supportUrl", support_url),
+                    ("privacyUrl", privacy_url),
+                    ("inference", inference),
+                ]);
+                let mut pricing = serde_json::Map::new();
+                if let Some(price) = price {
+                    let value = if price == "free" {
+                        serde_json::json!({"kind": "free"})
+                    } else {
+                        serde_json::json!({"kind": "paid", "amount": price})
+                    };
+                    pricing.insert("price".into(), value);
+                }
+                if let Some(countries) = countries {
+                    let value = if countries == "worldwide" {
+                        serde_json::json!({"kind": "worldwide"})
+                    } else {
+                        let codes: Vec<String> = countries
+                            .split(',')
+                            .map(|code| code.trim().to_ascii_uppercase())
+                            .collect();
+                        serde_json::json!({"kind": "countries", "codes": codes})
+                    };
+                    pricing.insert("availability".into(), value);
+                }
+                ondestore::update_app(&client, &app_id, listing, pricing, dry_run).await
+            }
+            OndeStoreAppsCommand::SetSource {
+                app_id,
+                repo,
+                tag_prefix,
+            } => ondestore::set_source(&client, &app_id, &repo, &tag_prefix, dry_run).await,
+        },
+        OndeStoreCommand::Versions { command } => {
+            let step = |target: OndeStoreVersion, step: Step| {
+                let client = &client;
+                async move {
+                    ondestore::step_version(
+                        client,
+                        &target.app_id,
+                        &target.channel,
+                        &target.version,
+                        step,
+                        dry_run,
+                    )
+                    .await
+                }
+            };
+            match command {
+                OndeStoreVersionsCommand::Get(t) => {
+                    ondestore::get_version(&client, &t.app_id, &t.channel, &t.version).await
+                }
+                OndeStoreVersionsCommand::Import {
+                    app_id,
+                    tag,
+                    channel,
+                } => ondestore::import_version(&client, &app_id, &channel, &tag, dry_run).await,
+                OndeStoreVersionsCommand::Update {
+                    target,
+                    whats_new,
+                    whats_new_file,
+                    minimum_macos,
+                } => {
+                    let changes = fields([
+                        ("whatsNew", text_or_file(whats_new, whats_new_file)?),
+                        ("minimumMacOS", minimum_macos),
+                    ]);
+                    ondestore::update_version(
+                        &client,
+                        &target.app_id,
+                        &target.channel,
+                        &target.version,
+                        changes,
+                        dry_run,
+                    )
+                    .await
+                }
+                OndeStoreVersionsCommand::Submit {
+                    target,
+                    auto_release,
+                } => step(target, Step::Submit { auto_release }).await,
+                OndeStoreVersionsCommand::Withdraw(target) => step(target, Step::Withdraw).await,
+                OndeStoreVersionsCommand::Release(target) => step(target, Step::Release).await,
+            }
+        }
+    };
+    print_json(&value.map_err(|e| anyhow::anyhow!(e))?)
 }
 
 async fn run_xiaomi(
@@ -3887,6 +4175,15 @@ async fn main() -> Result<()> {
         return run_msstore(msstore_env.as_deref(), command, cli.dry_run).await;
     }
 
+    if let Some(Command::OndeStore {
+        key_file,
+        url,
+        command,
+    }) = cli.command
+    {
+        return run_onde_store(key_file.as_deref(), url.as_deref(), command, cli.dry_run).await;
+    }
+
     if let Some(Command::Xiaomi {
         xiaomi_env,
         command,
@@ -3930,6 +4227,7 @@ async fn main() -> Result<()> {
         | Command::Amazon { .. }
         | Command::Msstore { .. }
         | Command::Xiaomi { .. }
+        | Command::OndeStore { .. }
         | Command::Play { .. }
         | Command::Admob { .. } => {
             unreachable!("handled before App Store Connect credentials")

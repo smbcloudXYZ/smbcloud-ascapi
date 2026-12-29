@@ -4,7 +4,7 @@
 
 <h1 align="center">smbcloud-ascapi</h1>
 
-<p align="center"><strong>App Store Connect, Google Play, Microsoft Store and Huawei AppGallery from your terminal, your scripts and your agents.</strong></p>
+<p align="center"><strong>App Store Connect, Onde Store Connect, Google Play, Microsoft Store and Huawei AppGallery from your terminal, your scripts and your agents.</strong></p>
 
 <p align="center">
   <a href="https://crates.io/crates/smbcloud-ascapi-cli"><img alt="Crates.io" src="https://img.shields.io/crates/v/smbcloud-ascapi-cli"></a>
@@ -14,7 +14,7 @@
   <a href="https://github.com/smbcloudXYZ/smbcloud-ascapi/blob/main/LICENSE"><img alt="Apache-2.0 License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
 </p>
 
-`asc` manages your app store listings and releases: App Store Connect, Google Play, the Microsoft Store and Huawei AppGallery. The CLI and the MCP server sit on one shared core, so a person at a terminal, a CI job and an AI agent run the same operations.
+`asc` manages your app store listings and releases: App Store Connect, Onde Store Connect, Google Play, the Microsoft Store and Huawei AppGallery. The CLI and the MCP server sit on one shared core, so a person at a terminal, a CI job and an AI agent run the same operations.
 
 MCP Registry name: `mcp-name: io.github.smbcloudXYZ/ascapi`
 
@@ -35,7 +35,7 @@ Pre-built binaries are on [GitHub Releases](https://github.com/smbcloudXYZ/smbcl
 
 ## Docs
 
-[Install](docs/install.md) · [Credentials](docs/credentials.md) · [Filling an App Store listing](docs/app-listing.md) · [AppGallery](docs/appgallery.md) · [Amazon](docs/amazon.md) · [Xiaomi GetApps](docs/xiaomi.md) · [AdMob](docs/admob.md) · [China compliance](docs/china-compliance.md) · [Architecture](docs/architecture.md)
+[Install](docs/install.md) · [Credentials](docs/credentials.md) · [Filling an App Store listing](docs/app-listing.md) · [AppGallery](docs/appgallery.md) · [Amazon](docs/amazon.md) · [Xiaomi GetApps](docs/xiaomi.md) · [Onde Store](docs/onde-store.md) · [AdMob](docs/admob.md) · [China compliance](docs/china-compliance.md) · [Architecture](docs/architecture.md)
 
 ## Contributing
 

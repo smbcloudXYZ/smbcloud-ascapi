@@ -9,6 +9,7 @@ members = [
     "crates/amazon",
     "crates/msstore",
     "crates/xiaomi",
+    "crates/ondestore",
     "crates/signing",
     "crates/pricing",
     "crates/iap",
@@ -34,6 +35,7 @@ smbcloud-ascapi-amazon = { version = "0.7.0", path = "crates/amazon" }
 smbcloud-ascapi-appgallery = { version = "0.7.0", path = "crates/appgallery" }
 smbcloud-ascapi-msstore = { version = "0.7.0", path = "crates/msstore" }
 smbcloud-ascapi-xiaomi = { version = "0.7.0", path = "crates/xiaomi" }
+smbcloud-ascapi-ondestore = { version = "0.7.0", path = "crates/ondestore" }
 smbcloud-ascapi-signing = { version = "0.7.0", path = "crates/signing" }
 smbcloud-ascapi-pricing = { version = "0.7.0", path = "crates/pricing" }
 smbcloud-ascapi-iap = { version = "0.7.0", path = "crates/iap" }

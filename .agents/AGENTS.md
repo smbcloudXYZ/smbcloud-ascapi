@@ -131,6 +131,17 @@ reads the granted apps back; Apple answers 404 for a second or two after
 creating the invitation, so the read retries. The invitation expires after
 three days.
 
+## Onde Store (CLI)
+
+`asc onde-store` covers the Onde Store Connect API through `crates/ondestore`
+and `crates/frontend/src/ondestore.rs`. See [`docs/onde-store.md`](docs/onde-store.md).
+
+- The key comes from `--key-file` or `ONDE_STORE_API_KEY`, never from an
+  argument, and goes only over HTTPS or to localhost. Redirects are off.
+- Every write honours `--dry-run` and is read back.
+- There is no approve command: review happens in the browser.
+- No MCP tools yet.
+
 ## AppGallery (CLI)
 
 `asc appgallery` covers the Android Publishing API through `crates/appgallery`
@@ -187,7 +198,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked
 cargo check -p smbcloud-ascapi-core --locked   # each lower crate must build alone:
-for c in core aso pricing iap signing reports play appgallery msstore admob amazon; do
+for c in core aso pricing iap signing reports play appgallery msstore admob amazon xiaomi ondestore; do
   cargo check -p "smbcloud-ascapi-$c" --locked
 done
 ```
