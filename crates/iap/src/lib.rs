@@ -18,8 +18,8 @@
 //! the App Store product page.
 //!
 //! Auto-renewable subscriptions live in [`subscription`]: listed through
-//! their subscription groups, with their own localizations, review screenshot
-//! and promotional image resources.
+//! their subscription groups, with their own localizations, prices, review
+//! screenshot and promotional image resources.
 //!
 //! With those in place the product reaches `READY_TO_SUBMIT`. An app's
 //! first in-app purchase is reviewed together with an app version, which is
@@ -36,6 +36,7 @@ pub mod promotional_image;
 pub mod review_screenshot;
 pub mod subscription;
 pub mod subscription_metadata;
+pub mod subscription_price;
 
 /// Every extension trait in this crate, for one glob import.
 pub mod prelude {
@@ -47,4 +48,5 @@ pub mod prelude {
     pub use crate::review_screenshot::InAppPurchaseReviewScreenshotApi;
     pub use crate::subscription::SubscriptionsApi;
     pub use crate::subscription_metadata::SubscriptionMetadataApi;
+    pub use crate::subscription_price::SubscriptionPricesApi;
 }
