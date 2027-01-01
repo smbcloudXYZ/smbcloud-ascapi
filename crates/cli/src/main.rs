@@ -3506,6 +3506,63 @@ enum SubscriptionsCommand {
     /// Every auto-renewable subscription of an app, across its subscription
     /// groups, ordered by group level (1 = highest level of service).
     List { app_id: String },
+    /// One subscription with everything that decides whether it can be
+    /// submitted: localizations, group localizations, review screenshot and
+    /// images.
+    Get {
+        id: String,
+        /// The subscription's group, as `list` prints it.
+        #[arg(long)]
+        group_id: String,
+    },
+    /// Set the display name and description for one locale, creating the
+    /// localization or updating the one that exists.
+    Localize {
+        id: String,
+        /// e.g. `en-US`.
+        #[arg(long)]
+        locale: String,
+        /// Display name on the purchase sheet (max 30).
+        #[arg(long)]
+        name: String,
+        /// Description on the purchase sheet (max 45).
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// Set a subscription group's display name for one locale. A group needs
+    /// one before its subscriptions can be submitted.
+    GroupLocalize {
+        group_id: String,
+        /// e.g. `en-US`.
+        #[arg(long)]
+        locale: String,
+        /// The group's display name.
+        #[arg(long)]
+        name: String,
+        /// Shown instead of the app name on the subscription pages.
+        #[arg(long)]
+        custom_app_name: Option<String>,
+    },
+    /// Set the note App Review reads for this subscription.
+    ReviewNote {
+        id: String,
+        #[arg(
+            long,
+            conflicts_with = "note_file",
+            required_unless_present = "note_file"
+        )]
+        note: Option<String>,
+        #[arg(long)]
+        note_file: Option<PathBuf>,
+    },
+    /// Upload the screenshot App Review asks for (the purchase as it appears
+    /// in the app). Replaces an existing one only with --replace.
+    ReviewScreenshot {
+        id: String,
+        path: PathBuf,
+        #[arg(long)]
+        replace: bool,
+    },
     /// The promotional images a subscription holds.
     Images { id: String },
     /// Upload the 1024x1024 image the App Store shows for the subscription.
@@ -4962,6 +5019,202 @@ async fn run_subscriptions(
     match command {
         SubscriptionsCommand::List { app_id } => {
             print_json(&client.list_app_subscriptions(&app_id).await?)
+        }
+        SubscriptionsCommand::Get { id, group_id } => {
+            let subscription = client.get_subscription(&id).await?;
+            let localizations = client.list_subscription_localizations(&id).await?;
+            let group_localizations = client.list_group_localizations(&group_id).await?;
+            let screenshot = client.get_subscription_review_screenshot(&id).await?;
+            let images = client.list_subscription_images(&id).await?;
+            print_json(&serde_json::json!({
+                "subscription": subscription,
+                "localizations": localizations,
+                "groupLocalizations": group_localizations,
+                "reviewScreenshot": screenshot,
+                "promotionalImages": images,
+            }))
+        }
+        SubscriptionsCommand::Localize {
+            id,
+            locale,
+            name,
+            description,
+        } => {
+            use smbcloud_ascapi_iap::subscription_metadata::{
+                localization_create_body, DESCRIPTION_MAX_LEN, NAME_MAX_LEN,
+            };
+            check_len("--name", &name, NAME_MAX_LEN)?;
+            if let Some(d) = &description {
+                check_len("--description", d, DESCRIPTION_MAX_LEN)?;
+            }
+            let existing = client
+                .list_subscription_localizations(&id)
+                .await?
+                .into_iter()
+                .find(|l| l.attributes.locale.as_deref() == Some(locale.as_str()));
+            if dry_run {
+                println!(
+                    "# dry run: would {} this localization of subscription {id}:",
+                    if existing.is_some() {
+                        "update"
+                    } else {
+                        "create"
+                    }
+                );
+                return print_json(&localization_create_body(
+                    &id,
+                    &locale,
+                    &name,
+                    description.as_deref(),
+                ));
+            }
+            let written = match existing {
+                Some(found) => {
+                    client
+                        .update_subscription_localization(&found.id, &name, description.as_deref())
+                        .await?
+                }
+                None => {
+                    client
+                        .create_subscription_localization(
+                            &id,
+                            &locale,
+                            &name,
+                            description.as_deref(),
+                        )
+                        .await?
+                }
+            };
+            let back = client
+                .list_subscription_localizations(&id)
+                .await?
+                .into_iter()
+                .find(|l| l.id == written.id)
+                .context("the localization was written but is missing when read back")?;
+            if back.attributes.name.as_deref() != Some(name.as_str())
+                || description.is_some() && back.attributes.description != description
+            {
+                anyhow::bail!(
+                    "localization {} reads back differently from what was sent",
+                    back.id
+                );
+            }
+            print_json(&back)
+        }
+        SubscriptionsCommand::GroupLocalize {
+            group_id,
+            locale,
+            name,
+            custom_app_name,
+        } => {
+            use smbcloud_ascapi_iap::subscription_metadata::group_localization_create_body;
+            let existing = client
+                .list_group_localizations(&group_id)
+                .await?
+                .into_iter()
+                .find(|l| l.attributes.locale.as_deref() == Some(locale.as_str()));
+            if dry_run {
+                println!(
+                    "# dry run: would {} this localization of group {group_id}:",
+                    if existing.is_some() {
+                        "update"
+                    } else {
+                        "create"
+                    }
+                );
+                return print_json(&group_localization_create_body(
+                    &group_id,
+                    &locale,
+                    &name,
+                    custom_app_name.as_deref(),
+                ));
+            }
+            let written = match existing {
+                Some(found) => {
+                    client
+                        .update_group_localization(&found.id, &name, custom_app_name.as_deref())
+                        .await?
+                }
+                None => {
+                    client
+                        .create_group_localization(
+                            &group_id,
+                            &locale,
+                            &name,
+                            custom_app_name.as_deref(),
+                        )
+                        .await?
+                }
+            };
+            let back = client
+                .list_group_localizations(&group_id)
+                .await?
+                .into_iter()
+                .find(|l| l.id == written.id)
+                .context("the localization was written but is missing when read back")?;
+            if back.attributes.name.as_deref() != Some(name.as_str()) {
+                anyhow::bail!(
+                    "localization {} reads back differently from what was sent",
+                    back.id
+                );
+            }
+            print_json(&back)
+        }
+        SubscriptionsCommand::ReviewNote {
+            id,
+            note,
+            note_file,
+        } => {
+            let note = text_arg(note, note_file, "--note-file")?.context("pass --note")?;
+            check_len(
+                "--note",
+                &note,
+                smbcloud_ascapi_iap::in_app_purchase::REVIEW_NOTE_MAX_LEN,
+            )?;
+            if dry_run_guard(dry_run, &serde_json::json!({ "reviewNote": note }))? {
+                return Ok(());
+            }
+            client.set_subscription_review_note(&id, &note).await?;
+            let back = client.get_subscription(&id).await?;
+            if back.attributes.review_note.as_deref() != Some(note.as_str()) {
+                anyhow::bail!("the review note reads back differently from what was sent");
+            }
+            print_json(&back)
+        }
+        SubscriptionsCommand::ReviewScreenshot { id, path, replace } => {
+            let bytes =
+                std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+            let file_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .context("the image path has no file name")?
+                .to_string();
+            let existing = client.get_subscription_review_screenshot(&id).await?;
+            if existing.is_some() && !replace {
+                anyhow::bail!("{id} already has a review screenshot; pass --replace");
+            }
+            if dry_run {
+                println!(
+                    "# dry run: would {}upload {file_name} ({} bytes) as the review screenshot of {id}",
+                    if existing.is_some() { "delete the current one and " } else { "" },
+                    bytes.len()
+                );
+                return Ok(());
+            }
+            if let Some(old) = existing {
+                client
+                    .delete_subscription_review_screenshot(&old.id)
+                    .await?;
+            }
+            let uploaded = client
+                .upload_subscription_review_screenshot(&id, file_name, bytes)
+                .await?;
+            let back = client
+                .get_subscription_review_screenshot(&id)
+                .await?
+                .filter(|s| s.id == uploaded.id)
+                .context("the screenshot was committed but does not read back")?;
+            print_json(&back)
         }
         SubscriptionsCommand::Images { id } => {
             print_json(&client.list_subscription_images(&id).await?)

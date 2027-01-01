@@ -15,7 +15,7 @@ from the other:
 | `smbcloud-ascapi-admob` | Google AdMob Management API (v1beta): apps and ad units; user OAuth (installed-app PKCE flow, cached refresh token), independent of `core` |
 | `smbcloud-ascapi-aso` | App Metadata: apps, app infos, versions, builds, pre-release versions, review submissions, bundle IDs, localizations, screenshots |
 | `smbcloud-ascapi-pricing` | Pricing: app price schedules, and the per-territory prices joined with their price points and currencies |
-| `smbcloud-ascapi-iap` | In-app purchases (v2 `inAppPurchases`): one-time products, localizations, manual price schedules, territories, review screenshots and promotional images; subscriptions are out of scope |
+| `smbcloud-ascapi-iap` | In-app purchases (v2 `inAppPurchases`): one-time products, localizations, manual price schedules, territories, review screenshots and promotional images; auto-renewable subscriptions: localizations, review note and screenshot, promotional image |
 | `smbcloud-ascapi-signing` | Code signing: certificates and provisioning profiles, plus local RSA key pair and CSR generation |
 | `smbcloud-ascapi-reports` | Sales reports: account-level sales data, as Apple's gzip-compressed TSV |
 | `smbcloud-ascapi-frontend` | Operations both surfaces share, so the CLI and the MCP server agree by construction, plus the CLI's `xcrun altool` upload |
