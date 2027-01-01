@@ -1440,8 +1440,9 @@ enum Command {
         #[command(subcommand)]
         command: InAppPurchasesCommand,
     },
-    /// Auto-renewable subscriptions: list them through their groups and
-    /// upload each one's promotional image.
+    /// Auto-renewable subscriptions: list them through their groups, set
+    /// their text, price, review note and screenshot, and upload the
+    /// promotional image.
     Subscriptions {
         #[command(subcommand)]
         command: SubscriptionsCommand,
@@ -3507,8 +3508,8 @@ enum SubscriptionsCommand {
     /// groups, ordered by group level (1 = highest level of service).
     List { app_id: String },
     /// One subscription with everything that decides whether it can be
-    /// submitted: localizations, group localizations, review screenshot and
-    /// images.
+    /// submitted: localizations, group localizations, prices, review
+    /// screenshot and images.
     Get {
         id: String,
         /// The subscription's group, as `list` prints it.
@@ -3542,6 +3543,22 @@ enum SubscriptionsCommand {
         /// Shown instead of the app name on the subscription pages.
         #[arg(long)]
         custom_app_name: Option<String>,
+    },
+    /// The price points Apple offers in a territory.
+    PricePoints {
+        id: String,
+        #[arg(long, default_value = "USA")]
+        territory: String,
+    },
+    /// Set the price in a base territory and Apple's equalized price in every
+    /// other one. Refuses an approved subscription.
+    SetPrice {
+        id: String,
+        #[arg(long, default_value = "USA")]
+        territory: String,
+        /// The customer price exactly as Apple writes it, e.g. `4.99`.
+        #[arg(long)]
+        price: String,
     },
     /// Set the note App Review reads for this subscription.
     ReviewNote {
@@ -5024,12 +5041,14 @@ async fn run_subscriptions(
             let subscription = client.get_subscription(&id).await?;
             let localizations = client.list_subscription_localizations(&id).await?;
             let group_localizations = client.list_group_localizations(&group_id).await?;
+            let prices = client.list_subscription_prices(&id).await?;
             let screenshot = client.get_subscription_review_screenshot(&id).await?;
             let images = client.list_subscription_images(&id).await?;
             print_json(&serde_json::json!({
                 "subscription": subscription,
                 "localizations": localizations,
                 "groupLocalizations": group_localizations,
+                "prices": prices,
                 "reviewScreenshot": screenshot,
                 "promotionalImages": images,
             }))
@@ -5156,6 +5175,72 @@ async fn run_subscriptions(
                 anyhow::bail!(
                     "localization {} reads back differently from what was sent",
                     back.id
+                );
+            }
+            print_json(&back)
+        }
+        SubscriptionsCommand::PricePoints { id, territory } => {
+            let territory = territory.to_uppercase();
+            let points = client
+                .list_subscription_price_points(&id, &territory)
+                .await?;
+            let rows: Vec<_> = points
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "id": p.id,
+                        "customerPrice": p.attributes.customer_price,
+                        "proceeds": p.attributes.proceeds,
+                    })
+                })
+                .collect();
+            print_json(&rows)
+        }
+        SubscriptionsCommand::SetPrice {
+            id,
+            territory,
+            price: amount,
+        } => {
+            let territory = territory.to_uppercase();
+            let subscription = client.get_subscription(&id).await?;
+            if subscription.attributes.state.as_deref() == Some("APPROVED") {
+                anyhow::bail!(
+                    "{id} is approved and may have subscribers; change its price in App Store \
+                     Connect, which asks what happens to them"
+                );
+            }
+            let Some(points) = client
+                .equalized_subscription_points(&id, &territory, &amount)
+                .await?
+            else {
+                anyhow::bail!(
+                    "{amount} is not one of Apple's price points in {territory}; \
+                     `asc subscriptions price-points {id} --territory {territory}` lists them"
+                );
+            };
+            if dry_run {
+                println!(
+                    "# dry run: would set {} territory prices on subscription {id}:",
+                    points.len()
+                );
+                return print_json(&points);
+            }
+            client.set_subscription_prices(&id, &points).await?;
+            let back = client.list_subscription_prices(&id).await?;
+            let missing: Vec<&str> = points
+                .iter()
+                .filter(|want| {
+                    !back.iter().any(|have| {
+                        have.territory == want.territory
+                            && have.customer_price == want.customer_price
+                    })
+                })
+                .map(|p| p.territory.as_str())
+                .collect();
+            if !missing.is_empty() {
+                anyhow::bail!(
+                    "the prices were sent but read back differently in: {}",
+                    missing.join(", ")
                 );
             }
             print_json(&back)
